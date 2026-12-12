@@ -417,7 +417,7 @@ func (p *Postgres) Restore(ctx context.Context, app *appdef.App, opts RestoreOpt
 	args := []string{"run", "-d", "--name", name,
 		"--network", appdef.Network(app.Name), "--network-alias", "postgres-drill-" + opts.Into,
 		flagLabel, appdef.LabelApp + "=" + app.Name, flagLabel, appdef.LabelRole + "=" + roleDrill,
-		"--security-opt", "no-new-privileges:true",
+		"--security-opt", "no-new-privileges=true",
 		"--shm-size", "256m", "-e", envPGData + pgData}
 	args = append(args, p.mounts(app.Name, dataDir)...)
 	args = append(args, image)

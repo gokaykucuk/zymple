@@ -26,7 +26,7 @@ services:
         pull_policy: never
         restart: unless-stopped
         security_opt:
-            - no-new-privileges:true
+            - no-new-privileges=true
         volumes:
             - uploads:/data/uploads
             - cache:/cache:ro
@@ -48,7 +48,7 @@ services:
         pull_policy: never
         restart: unless-stopped
         security_opt:
-            - no-new-privileges:true
+            - no-new-privileges=true
 volumes:
     cache: {}
     uploads: {}

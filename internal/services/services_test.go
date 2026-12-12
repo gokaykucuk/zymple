@@ -837,7 +837,7 @@ func TestRedisEnsure(t *testing.T) {
 		t.Fatalf("Ensure = %q, %v", url, err)
 	}
 	run := fake.Find("docker run -d")
-	for _, want := range []string{"--name zymple-shop-redis", "--network-alias redis", "no-new-privileges:true", image + " redis-server --save  --appendonly no"} {
+	for _, want := range []string{"--name zymple-shop-redis", "--network-alias redis", "no-new-privileges=true", image + " redis-server --save  --appendonly no"} {
 		if !strings.Contains(run, want) {
 			t.Errorf("run command lacks %q:\n%s", want, run)
 		}
@@ -1492,7 +1492,7 @@ func TestDatabaseContainersCannotGainPrivileges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"--name zymple-shop-postgres ", "--name zymple-shop-postgres-drill-d "} {
-		if cmd := fake.Find(name); !strings.Contains(cmd, "--security-opt no-new-privileges:true") {
+		if cmd := fake.Find(name); !strings.Contains(cmd, "--security-opt no-new-privileges=true") {
 			t.Errorf("no-new-privileges missing: %s", cmd)
 		}
 	}
