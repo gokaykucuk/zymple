@@ -237,6 +237,10 @@ type appOptions struct {
 	compose       string
 	// images is the app's list of extra images, as written in app.yml.
 	images string
+	// services is the app's services block, written into app.yml as is.
+	services string
+	// env is the app's env file; a default with a "$" when empty.
+	env string
 }
 
 const defaultCompose = `services:
@@ -278,6 +282,10 @@ func newApp(t *testing.T, name string, o appOptions) app {
 	if o.images != "" {
 		yml += "images: " + o.images + "\n"
 	}
+	yml += o.services
+	if o.env == "" {
+		o.env = "GREETING=hello $USER\n"
+	}
 	out, err := exec.Command(cliPath, "token", "generate", "ci").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +304,7 @@ func newApp(t *testing.T, name string, o appOptions) app {
 		dir + "/app.yml":     yml,
 		dir + "/compose.yml": o.compose,
 		dir + "/tokens":      line + "\n",
-		dir + "/env":         "GREETING=hello $USER\n",
+		dir + "/env":         o.env,
 	} {
 		if err := hostWrite(path, content); err != nil {
 			t.Fatal(err)

@@ -124,6 +124,8 @@ keep_releases: 5              # default
 postgres: { version: 17, pitr_days: 14 }
 redis: { persistent: false }
 images: [ocr]                 # optional extra images, see below
+services:                     # optional, see "Per-service env and network"
+  ocr: { env: [MARKITDOWN_API_KEY], network: internal }
 ```
 
 `postgres` and `redis` each take an optional `env`: the name of the variable
@@ -157,6 +159,60 @@ characters.
 - A rollback to a release made before an image was declared takes that image
   from the current release.
 
+### Per-service env and network
+
+By default every service gets the whole `env` file, the managed services'
+URLs, and the app's network `zymple-<app>`, which Postgres and Redis are on
+too and which has a route out. `services` narrows that for single compose
+services, such as a document processor that needs one API key and should
+reach nothing:
+
+```yaml
+services:
+  ocr:
+    env: [MARKITDOWN_API_KEY]   # only these variables; [] for none
+    network: internal           # only the app's internal network
+```
+
+- Every key must name a service in the compose file. A service that is not
+  listed keeps the defaults.
+- `env` lists the variables the service gets, copied from the app's `env`
+  file. The service then gets neither the shared `env` file nor the managed
+  services' URLs. `env: []` means no variables from Zymple at all; the
+  `environment` in the compose file still applies.
+- A name in `env` is letters, digits and `_`, not starting with a digit, at
+  most 128 characters, and listed once. It may not be `DATABASE_URL`,
+  `REDIS_URL` or a name chosen with `postgres.env` or `redis.env`: a service
+  with its own env never gets a managed URL, so listing one is a mistake. It
+  may not also be set under the service's `environment` in the compose file.
+- Each release renders the listed variables into
+  `/var/lib/zymple/apps/<app>/releases/<n>/<service>.env`, mode 0600, and
+  the service reads that file the way it would read the `env` file. The file
+  is read the way compose reads an `env_file` with format `raw`: a line
+  without `=` gives no value, and a later line wins. A listed variable that
+  is not set fails the deploy before anything starts, as does a value the
+  format cannot carry (one that ends in a carriage return).
+- The values are those of the `env` file when the release is rendered: at a
+  deploy, `redeploy`, rollback, or when reload has to recreate the current
+  release's files. Changing the `env` file needs a `redeploy`, as for every
+  other service.
+- `network: internal` is the only value `network` takes. The service joins
+  only `zymple-<app>-internal`, a Docker network created with `--internal`,
+  so it has no route out of the host and cannot reach or resolve Postgres or
+  Redis. Every other service of the app joins both networks and reaches it by
+  its service name, for example `http://ocr:8001`; the web service keeps its
+  `web` alias on both. The web service cannot be internal: Caddy reaches it
+  on a published port.
+- The internal network is created at deploy, rollback, redeploy and reload,
+  and only for an app that isolates a service. An existing network of that
+  name that is not internal is an error, not something to use. Postgres and
+  Redis never join it.
+- `env` and `network` are independent. An internal service without `env`
+  still gets the whole `env` file and the managed URLs, which it then cannot
+  use; give it `env` too.
+- An app without `services` renders exactly the compose file it did before
+  the option existed, so upgrading Zymple does not recreate its containers.
+
 Unknown keys are an error. A definition that fails validation is reported by
 `zymple reload` and ignored; the previously loaded app keeps running on its
 last good definition and other apps are unaffected. Its tokens file is still
@@ -181,7 +237,9 @@ rejected.
 - Service keys: `image`, `command`, `entrypoint`, `environment`,
   `healthcheck`, `restart`, `stop_grace_period`, `stop_signal`,
   `working_dir`, `user`, `init`, `read_only`, `tmpfs`, `mem_limit`, `cpus`,
-  `pids_limit`, `volumes`.
+  `pids_limit`, `volumes`, `cap_drop`.
+- `cap_drop` is a list of capability names in upper case, such as `ALL` or
+  `NET_RAW`. Capabilities can only be dropped; `cap_add` is refused.
 - Volumes are named volumes declared at the top level, with no options,
   mounted with the short `name:/path[:ro]` form. Host paths are not possible.
 - `user` is `USER[:GROUP]`. A numeric uid is plain decimal from 1 to
@@ -200,9 +258,10 @@ rejected.
   by the app.
 
 For each release Zymple renders the file it actually runs: each image pinned
-by digest, `pull_policy: never`, `no-new-privileges`, the env file, labels,
-the app's network, and, for the web service, a per-release service name and a
-loopback port.
+by digest, `pull_policy: never`, `no-new-privileges`, the env file (or the
+service's own, see above), labels, the app's network (and its internal one
+when a service is isolated), and, for the web service, a per-release service
+name and a loopback port.
 
 Exactly one service is the web service. Only it gets blue/green. Other
 services (job workers, schedulers) are recreated on the new image after the
@@ -214,8 +273,8 @@ switch.
 /etc/zymple/zymple.yml              server config
 /etc/zymple/apps/<app>/             app.yml, compose.yml, env, tokens
 /etc/caddy/zymple/<app>.caddy       generated by Zymple
-/var/lib/zymple/apps/<app>/         releases.json, rendered compose files,
-                                    postgres/, redis/
+/var/lib/zymple/apps/<app>/         releases.json, rendered compose and
+                                    per-service env files, postgres/, redis/
 /run/zymple/zymple.sock             operator socket
 ```
 

@@ -419,6 +419,96 @@ func TestEnvFileAndRedeploy(t *testing.T) {
 	}
 }
 
+// An isolated service gets only the variables it lists and only the app's
+// internal network: the web container reaches it by name, and it reaches
+// neither the app's database nor anything outside the host.
+func TestIsolatedServiceHasNoEgress(t *testing.T) {
+	a := newApp(t, "sealed", appOptions{postgres: true,
+		services: "services:\n  ocr: { env: [MARKITDOWN_API_KEY], network: internal }\n",
+		env:      "GREETING=hello\nMARKITDOWN_API_KEY=k$y\n",
+		compose: `services:
+  web:
+    image: ${IMAGE}
+    init: true
+  worker:
+    image: ${IMAGE}
+    init: true
+    command: ["sleep", "1000000"]
+  ocr:
+    image: ${IMAGE}
+    init: true
+    command: ["httpd", "-f", "-p", "8001", "-h", "/www"]
+    cap_drop: [ALL]
+`})
+	a.deploy(t, "v1")
+	container := func(label string) string {
+		t.Helper()
+		names := strings.Fields(mustHost(t, "docker", "ps", "--filter", "label=zymple.app="+a.name,
+			"--filter", "label="+label, "--format", "{{.Names}}"))
+		if len(names) != 1 {
+			t.Fatalf("want one container with %s, got %v", label, names)
+		}
+		return names[0]
+	}
+	web := container("zymple.role=web")
+	worker := container("com.docker.compose.service=worker")
+	ocr := container("com.docker.compose.service=ocr")
+	in := func(name string, args ...string) (string, error) {
+		return hostOutput(append([]string{"docker", "exec", name}, args...)...)
+	}
+
+	// Only the listed variable, taken literally.
+	if got, err := in(ocr, "printenv", "MARKITDOWN_API_KEY"); err != nil || got != "k$y" {
+		t.Errorf("ocr MARKITDOWN_API_KEY = %q, %v", got, err)
+	}
+	for _, name := range []string{"GREETING", "LEDGER_DATABASE_URL", "DATABASE_URL"} {
+		if got, err := in(ocr, "printenv", name); err == nil {
+			t.Errorf("ocr has %s = %q", name, got)
+		}
+	}
+	if got, err := in(worker, "printenv", "LEDGER_DATABASE_URL"); err != nil || !strings.Contains(got, "@postgres:5432/") {
+		t.Errorf("worker lost the database URL: %q, %v", got, err)
+	}
+
+	// The others reach ocr by its service name.
+	for _, name := range []string{web, worker} {
+		if got, err := in(name, "wget", "-qO-", "-T", "5", "http://ocr:8001/version"); err != nil || got != "v1" {
+			t.Errorf("%s -> ocr: %q, %v", name, got, err)
+		}
+	}
+
+	// ocr cannot even resolve the database, which the worker can.
+	if got, err := in(ocr, "wget", "-qO-", "-T", "3", "http://postgres:5432/"); err == nil || !strings.Contains(got, "bad address") {
+		t.Errorf("ocr -> postgres: %q, %v; want a name that does not resolve", got, err)
+	}
+	if got, _ := in(worker, "wget", "-qO-", "-T", "3", "http://postgres:5432/"); strings.Contains(got, "bad address") {
+		t.Errorf("worker cannot resolve postgres: %q", got)
+	}
+	// And it has no way out of the host.
+	if got, err := in(ocr, "wget", "-qO-", "-T", "3", "http://1.1.1.1/"); err == nil {
+		t.Errorf("ocr reached the internet: %q", got)
+	}
+	if got := mustHost(t, "docker", "network", "inspect", "--format", "{{.Internal}}", "zymple-"+a.name+"-internal"); got != "true" {
+		t.Errorf("the internal network is not internal: %q", got)
+	}
+
+	// The variable file is private to root and is rendered again by a
+	// rollback, with the env file as it is now.
+	if err := hostWrite("/etc/zymple/apps/"+a.name+"/env", "MARKITDOWN_API_KEY=rotated\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.deploy(t, "v2")
+	a.mustCLI(t, "rollback", a.name)
+	a.wantVersion(t, "v1")
+	ocr = container("com.docker.compose.service=ocr")
+	if got, err := in(ocr, "printenv", "MARKITDOWN_API_KEY"); err != nil || got != "rotated" {
+		t.Errorf("ocr after rollback: MARKITDOWN_API_KEY = %q, %v", got, err)
+	}
+	if got := mustHost(t, "stat", "-c", "%a", "/var/lib/zymple/apps/"+a.name+"/releases/3/ocr.env"); got != "600" {
+		t.Errorf("ocr.env has mode %s", got)
+	}
+}
+
 func TestPostgresPointInTimeRecovery(t *testing.T) {
 	a := newApp(t, "ledger", appOptions{postgres: true})
 	a.deploy(t, "v1")

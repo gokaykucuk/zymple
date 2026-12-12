@@ -11,6 +11,7 @@ done <<'TARGETS'
 FuzzParseCompose ./internal/appdef
 FuzzParse ./internal/appdef
 FuzzPlaceholderImage ./internal/appdef
+FuzzEnvFile ./internal/appdef
 FuzzParse ./internal/auth
 FuzzAuthorize ./internal/registry
 FuzzValidDigest ./internal/deploy

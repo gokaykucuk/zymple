@@ -33,9 +33,10 @@ type world struct {
 	content  map[string]bool // digests whose content survives without a name
 	webs     map[int]bool    // release -> running
 	compose  map[int]bool
-	tags     map[string]string // tag -> digest
-	oneoffs  map[string]int    // one-off container id -> release
-	port     int               // where the proxy points
+	rendered map[int]*appdef.Rendered // release -> what was written for it
+	tags     map[string]string        // tag -> digest
+	oneoffs  map[string]int           // one-off container id -> release
+	port     int                      // where the proxy points
 	hook     map[string]func()
 	nextPort int
 	released []int
@@ -47,7 +48,7 @@ type world struct {
 func newWorld() *world {
 	return &world{
 		fail: map[string]error{}, images: map[string]bool{digestA: true, digestB: true, digestC: true},
-		content: map[string]bool{}, webs: map[int]bool{}, compose: map[int]bool{}, tags: map[string]string{},
+		content: map[string]bool{}, webs: map[int]bool{}, compose: map[int]bool{}, rendered: map[int]*appdef.Rendered{}, tags: map[string]string{},
 		oneoffs: map[string]int{},
 		hook:    map[string]func(){}, nextPort: 20000,
 	}
@@ -149,19 +150,28 @@ func (w *world) Repin(_ context.Context, _ string, digest string, release int, i
 
 func (w *world) EnsureNetwork(context.Context, string) error { return w.op("EnsureNetwork") }
 
+func (w *world) EnsureInternalNetwork(context.Context, string) error {
+	return w.op("EnsureInternalNetwork")
+}
+
+func (w *world) ReleaseDir(app string, release int) string {
+	return fmt.Sprintf("/state/apps/%s/releases/%d", app, release)
+}
+
 func (w *world) HasCompose(_ string, release int) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.compose[release]
 }
 
-func (w *world) WriteCompose(_ string, release int, _ []byte) error {
-	if err := w.op("WriteCompose", release); err != nil {
+func (w *world) WriteRelease(_ string, release int, r *appdef.Rendered) error {
+	if err := w.op("WriteRelease", release); err != nil {
 		return err
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.compose[release] = true
+	w.rendered[release] = r
 	return nil
 }
 

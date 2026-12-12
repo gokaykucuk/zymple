@@ -47,7 +47,9 @@ Create `/etc/zymple/apps/<app>/` with:
 
 - `app.yml` and `compose.yml`, described in the [spec](spec.md#app-definition).
 - `env` (optional): `KEY=value` lines, mode 0600. Values reach containers
-  literally, including `$`.
+  literally, including `$`. A service can be limited to some of them, and
+  cut off from the network, with `services` in `app.yml`; see
+  [the spec](spec.md#per-service-env-and-network).
 - `tokens`: one line per deploy token.
 
 Create a token anywhere the binary runs:

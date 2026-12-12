@@ -118,6 +118,10 @@ type App struct {
 	// Env names the secrets file in the infra repo. On the host the file is
 	// always <dir>/env, so the value is accepted and ignored.
 	Env string `yaml:"env"`
+	// Services narrows what single compose services get: their own short
+	// list of variables instead of the whole env file, and isolation on the
+	// app's internal network. A service not listed gets the defaults.
+	Services map[string]ServiceOptions `yaml:"services"`
 
 	// Dir is the directory the definition was loaded from.
 	Dir string `yaml:"-"`
@@ -167,6 +171,9 @@ func Parse(appYAML, composeYAML []byte) (*App, error) {
 	}
 	if err := app.checkImages(compose); err != nil {
 		return nil, fmt.Errorf("compose: %w", err)
+	}
+	if err := app.validateServices(compose); err != nil {
+		return nil, fmt.Errorf("app.yml: %w", err)
 	}
 	app.Compose = compose
 	return &app, nil

@@ -40,8 +40,8 @@ func TestComposeFiles(t *testing.T) {
 	if d.HasCompose("shop", 3) {
 		t.Fatal("no compose file yet")
 	}
-	if err := d.WriteCompose("shop", 3, []byte("name: x\n")); err != nil || !d.HasCompose("shop", 3) {
-		t.Fatalf("WriteCompose: %v", err)
+	if err := d.WriteRelease("shop", 3, &appdef.Rendered{Compose: []byte("name: x\n")}); err != nil || !d.HasCompose("shop", 3) {
+		t.Fatalf("WriteRelease: %v", err)
 	}
 	if err := d.RemoveCompose("shop", 3); err != nil || d.HasCompose("shop", 3) {
 		t.Fatalf("RemoveCompose: %v", err)

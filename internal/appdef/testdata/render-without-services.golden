@@ -1,0 +1,54 @@
+name: zymple-shop
+networks:
+    default:
+        external: true
+        name: zymple-shop
+services:
+    web-r7:
+        env_file:
+            - format: raw
+              path: APPDIR/env
+        environment:
+            DATABASE_URL: postgres://app:p$$ss@postgres/app
+            MODE: production
+            REDIS_URL: redis://redis:6379/0
+        image: zymple/shop@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+        labels:
+            zymple.app: shop
+            zymple.release: "7"
+            zymple.role: web
+        networks:
+            default:
+                aliases:
+                    - web
+        ports:
+            - 127.0.0.1:20123:3000
+        pull_policy: never
+        restart: unless-stopped
+        security_opt:
+            - no-new-privileges:true
+        volumes:
+            - uploads:/data/uploads
+            - cache:/cache:ro
+    worker:
+        command:
+            - bin/worker
+        env_file:
+            - format: raw
+              path: APPDIR/env
+        environment:
+            DATABASE_URL: postgres://app:p$$ss@postgres/app
+            QUEUE: default
+            REDIS_URL: redis://redis:6379/0
+        image: zymple/shop@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+        labels:
+            zymple.app: shop
+            zymple.release: "7"
+            zymple.role: service
+        pull_policy: never
+        restart: unless-stopped
+        security_opt:
+            - no-new-privileges:true
+volumes:
+    cache: {}
+    uploads: {}

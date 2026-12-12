@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -24,6 +25,8 @@ const (
 	flagNoDeps         = "--no-deps"
 	// noValue is what docker prints for a tag or digest an image lacks.
 	noValue = "<none>"
+	// composeFile is the name of a release's rendered compose file.
+	composeFile = "compose.yml"
 )
 
 // Docker implements the container operations the deploy engine needs.
@@ -42,7 +45,7 @@ type Container struct {
 }
 
 func (d *Docker) composePath(app string, release int) string {
-	return filepath.Join(d.StateDir, "apps", app, "releases", strconv.Itoa(release), "compose.yml")
+	return filepath.Join(d.StateDir, "apps", app, "releases", strconv.Itoa(release), composeFile)
 }
 
 // HasCompose reports whether the rendered compose file of a release exists.
@@ -51,9 +54,54 @@ func (d *Docker) HasCompose(app string, release int) bool {
 	return err == nil
 }
 
-// WriteCompose stores the rendered compose file of a release.
-func (d *Docker) WriteCompose(app string, release int, data []byte) error {
-	return releases.WriteFileAtomic(d.composePath(app, release), data, 0o600)
+// ReleaseDir is the directory of a release's rendered files.
+func (d *Docker) ReleaseDir(app string, release int) string {
+	return filepath.Dir(d.composePath(app, release))
+}
+
+// WriteRelease stores the rendered files of a release. The compose file is
+// written last, so a release that has one has the files it refers to.
+// Service env files left from an earlier rendering of the same release are
+// removed: they hold secrets that nothing refers to any more.
+func (d *Docker) WriteRelease(app string, release int, r *appdef.Rendered) error {
+	dir := d.ReleaseDir(app, release)
+	for _, name := range sortedNames(r.Files) {
+		if name != filepath.Base(name) || name == composeFile || strings.HasPrefix(name, ".") {
+			return fmt.Errorf("release file name %q is not allowed", name)
+		}
+		if err := releases.WriteFileAtomic(filepath.Join(dir, name), r.Files[name], 0o600); err != nil {
+			return err
+		}
+	}
+	if err := releases.WriteFileAtomic(d.composePath(app, release), r.Compose, 0o600); err != nil {
+		return err
+	}
+	return removeStaleEnvFiles(dir, r.Files)
+}
+
+func removeStaleEnvFiles(dir string, keep map[string][]byte) error {
+	stale, err := filepath.Glob(filepath.Join(dir, "*.env"))
+	if err != nil {
+		return err
+	}
+	for _, path := range stale {
+		if _, ok := keep[filepath.Base(path)]; ok {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func sortedNames(m map[string][]byte) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // RemoveCompose deletes the rendered compose file of a release.
@@ -105,6 +153,21 @@ func (d *Docker) EnsureNetwork(ctx context.Context, app string) error {
 		return nil
 	}
 	_, err := execx.Output(ctx, d.Runner, "docker", "network", "create", "--label", appdef.LabelApp+"="+app, name)
+	return err
+}
+
+// EnsureInternalNetwork creates the app's internal network, which has no
+// route out of the host, if it does not exist. A network of that name that
+// is not internal is an error: isolated services would get egress.
+func (d *Docker) EnsureInternalNetwork(ctx context.Context, app string) error {
+	name := appdef.InternalNetwork(app)
+	if out, err := execx.Output(ctx, d.Runner, "docker", "network", "inspect", flagFormat, "{{.Internal}}", name); err == nil {
+		if strings.TrimSpace(out) != "true" {
+			return fmt.Errorf("network %s exists but is not internal; remove it so zymple can create it with --internal", name)
+		}
+		return nil
+	}
+	_, err := execx.Output(ctx, d.Runner, "docker", "network", "create", "--internal", "--label", appdef.LabelApp+"="+app, name)
 	return err
 }
 
