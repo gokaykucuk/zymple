@@ -392,7 +392,7 @@ func TestRender(t *testing.T) {
 		if svc["image"] != "zymple/shop@"+digest || svc["pull_policy"] != "never" || svc["restart"] != "unless-stopped" {
 			t.Errorf("%s: image, pull policy or restart wrong: %v", name, svc)
 		}
-		if opts, _ := svc["security_opt"].([]any); len(opts) != 1 || opts[0] != "no-new-privileges:true" {
+		if opts, _ := svc["security_opt"].([]any); len(opts) != 1 || opts[0] != "no-new-privileges=true" {
 			t.Errorf("%s: security_opt = %v", name, svc["security_opt"])
 		}
 		labels := svc["labels"].(map[string]any)

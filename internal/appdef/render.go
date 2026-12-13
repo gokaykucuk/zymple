@@ -127,7 +127,7 @@ func (a *App) renderService(name string, svc map[string]any, in RenderInput) (st
 	}
 	out["image"] = ImageRef(a.Name, digest)
 	out["pull_policy"] = "never"
-	out["security_opt"] = []string{"no-new-privileges:true"}
+	out["security_opt"] = []string{"no-new-privileges=true"}
 	if _, ok := out["restart"]; !ok {
 		out["restart"] = "unless-stopped"
 	}

@@ -116,7 +116,7 @@ func (r *Redis) Ensure(ctx context.Context, app *appdef.App) (string, error) {
 		"--network", appdef.Network(app.Name), "--network-alias", "redis",
 		flagLabel, appdef.LabelApp + "=" + app.Name, flagLabel, appdef.LabelRole + "=" + roleRedis,
 		flagLabel, labelConfig + "=" + want,
-		"--security-opt", "no-new-privileges:true"}
+		"--security-opt", "no-new-privileges=true"}
 	if app.Redis.Persistent {
 		if err := os.MkdirAll(r.dir(app.Name), 0o750); err != nil {
 			return "", err

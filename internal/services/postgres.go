@@ -241,7 +241,7 @@ func (p *Postgres) Ensure(ctx context.Context, app *appdef.App) (string, error) 
 		"--network", appdef.Network(app.Name), "--network-alias", "postgres",
 		flagLabel, appdef.LabelApp + "=" + app.Name, flagLabel, appdef.LabelRole + "=" + rolePostgres,
 		flagLabel, labelConfig + "=" + want,
-		"--security-opt", "no-new-privileges:true",
+		"--security-opt", "no-new-privileges=true",
 		"--shm-size", "256m",
 		// Read only when the image initialises an empty data directory. The
 		// password has no value here: Docker takes it from its environment.
