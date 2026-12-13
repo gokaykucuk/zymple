@@ -422,7 +422,7 @@ func (p *Postgres) Restore(ctx context.Context, app *appdef.App, opts RestoreOpt
 	args = append(args, p.mounts(app.Name, dataDir)...)
 	args = append(args, image)
 	// A drill cluster reads the live repository and must never write to it.
-	args = append(args, p.serverArgs(false)...)
+	args = append(args, p.serverArgs(false, nil)...)
 	if _, err := execx.Output(ctx, p.Runner, "docker", args...); err != nil {
 		return err
 	}
