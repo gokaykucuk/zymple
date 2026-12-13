@@ -1616,3 +1616,74 @@ func TestPostgresCreateRolesIsAppliedBothWays(t *testing.T) {
 		t.Fatalf("removing create_roles did not revoke CREATEROLE:\n%s", sql)
 	}
 }
+
+func TestPostgresSettingsAreFlagsAndRecreateTheContainer(t *testing.T) {
+	st := &dockerState{}
+	fake := &execxtest.Fake{}
+	fake.Handler = st.handler(nil)
+	p := newPostgres(t, "", fake)
+
+	// Regression guard: a cluster without settings keeps the command line,
+	// and so the settings label, it had before settings existed. Otherwise
+	// upgrading Zymple would restart every database.
+	if got := strings.Join(p.serverArgs(false, nil), " "); got != "postgres -c wal_level=replica -c archive_mode=off" {
+		t.Errorf("server args without settings changed: %s", got)
+	}
+
+	tuned := testApp(t, "postgres: { version: 18, settings: { work_mem: 16MB, shared_buffers: 4GB } }\n")
+	if _, err := p.Ensure(ctx, tuned); err != nil {
+		t.Fatal(err)
+	}
+	run := fake.Find("docker run -d")
+	if !strings.Contains(run, "zymple-postgres:18 postgres -c wal_level=replica -c shared_buffers=4GB -c work_mem=16MB -c archive_mode=off") {
+		t.Fatalf("settings are not passed as -c flags in a fixed order:\n%s", run)
+	}
+
+	// The same settings written in another order leave the database alone.
+	fake.Reset()
+	same := testApp(t, "postgres: { version: 18, settings: { shared_buffers: 4GB, work_mem: 16MB } }\n")
+	if _, err := p.Ensure(ctx, same); err != nil || len(fake.Calls()) != 1 {
+		t.Errorf("unchanged settings touched the container: %v, %v", err, fake.Calls())
+	}
+
+	// A changed value recreates the container with it.
+	fake.Reset()
+	bigger := testApp(t, "postgres: { version: 18, settings: { shared_buffers: 8GB, work_mem: 16MB } }\n")
+	if _, err := p.Ensure(ctx, bigger); err != nil {
+		t.Fatal(err)
+	}
+	if run := fake.Find("docker run -d"); !strings.Contains(run, "-c shared_buffers=8GB") || fake.Find("docker stop --time 120 zymple-shop-postgres") == "" {
+		t.Errorf("a changed setting did not stop and recreate the container: %v", fake.Calls())
+	}
+
+	// Removing them recreates it on the defaults.
+	fake.Reset()
+	if _, err := p.Ensure(ctx, testApp(t, "postgres: { version: 18 }\n")); err != nil {
+		t.Fatal(err)
+	}
+	if run := fake.Find("docker run -d"); run == "" || strings.Contains(run, "shared_buffers") || strings.Contains(run, "work_mem") {
+		t.Errorf("removed settings were kept: %v", fake.Calls())
+	}
+}
+
+func TestDrillRunsWithoutTheAppsSettings(t *testing.T) {
+	st := &dockerState{state: "running"}
+	fake := &execxtest.Fake{}
+	fake.Handler = st.handler(func(c execx.Cmd) (string, error, bool) {
+		if c.Args[0] == "inspect" && strings.HasSuffix(c.String(), "-drill-drill1") {
+			return "shop postgres-drill", nil, true
+		}
+		return "", nil, false
+	})
+	p := newPostgres(t, "posix", fake)
+	// A drill runs beside the live cluster: giving it the live cluster's
+	// shared_buffers would take that memory twice.
+	app := testApp(t, "postgres: { version: 17, settings: { shared_buffers: 8GB } }\n")
+	if err := p.Restore(ctx, app, RestoreOptions{Into: "drill1"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	run := fake.Find("docker run -d --name zymple-shop-postgres-drill")
+	if run == "" || strings.Contains(run, "shared_buffers") {
+		t.Errorf("drill run: %q", run)
+	}
+}

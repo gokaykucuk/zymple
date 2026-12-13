@@ -121,7 +121,7 @@ web:
 release: ["bin/migrate"]      # optional, runs before the switch
 release_timeout: 1h           # default; 1s to 24h
 keep_releases: 5              # default
-postgres: { version: 17, pitr_days: 14 }
+postgres: { version: 17, pitr_days: 14 }  # optional settings: see Postgres below
 redis: { persistent: false }
 images: [ocr]                 # optional extra images, see below
 services:                     # optional, see "Per-service env and network"
@@ -426,6 +426,19 @@ message. Do not run `prune -a` on a Zymple host; Zymple prunes its own images.
   superuser. The setting needs Postgres 16 or newer: before that, a role with
   CREATEROLE could grant itself the predefined roles that read files and run
   programs on the server. Removing the setting takes the privilege away.
+- `postgres: { settings: { ... } }` sizes the server's memory. Only
+  `shared_buffers`, `effective_cache_size`, `work_mem` and
+  `maintenance_work_mem` are accepted, each as a whole number with a unit of
+  `kB`, `MB`, `GB` or `TB` (for example `shared_buffers: 8GB`), within
+  Postgres's own minimum and at most 1TB; `effective_cache_size` may not be
+  below `shared_buffers`. Any other key is refused: the allowlist keeps an app
+  definition from turning off durability or loading code into the server.
+  They are passed to the server as `-c` flags and are part of the container's
+  settings label, so changing, adding or removing one stops and recreates the
+  container, which restarts the database. Without settings the server runs on
+  Postgres's defaults. Drill clusters never get them, since they run beside
+  the live one. The container's `/dev/shm` stays 256 MB; parallel queries
+  allocate their hash tables there, so keep `work_mem` modest.
 - Both passwords are generated on first use (`password` and `admin-password`
   in the app's `postgres/` state directory). The roles and the app's password
   are re-applied at every container start and once after each start of the

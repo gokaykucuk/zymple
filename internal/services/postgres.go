@@ -156,8 +156,14 @@ func (p *Postgres) mounts(app, dataDir string) []string {
 	return args
 }
 
-func (p *Postgres) serverArgs(archive bool) []string {
+// serverArgs returns the server's command line. settings are the app's own
+// memory settings, already validated; drill clusters run without them, since
+// they share the host with the live one.
+func (p *Postgres) serverArgs(archive bool, settings []string) []string {
 	args := []string{"postgres", "-c", "wal_level=replica"}
+	for _, s := range settings {
+		args = append(args, "-c", s)
+	}
 	if archive {
 		return append(args,
 			"-c", "archive_mode=on",
@@ -197,7 +203,7 @@ func (p *Postgres) Ensure(ctx context.Context, app *appdef.App) (string, error) 
 	if archive {
 		conf = p.walgConf(app)
 	}
-	server := p.serverArgs(archive)
+	server := p.serverArgs(archive, app.Postgres.ServerSettings())
 	parts := []string{image, strings.Join(server, "\x00"), conf}
 	if app.Postgres.CreateRoles {
 		// Only added when set, so clusters without it keep their hash and

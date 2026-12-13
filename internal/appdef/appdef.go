@@ -88,6 +88,55 @@ type Postgres struct {
 	// whose migrations separate privileges that way. It never makes the role
 	// a superuser.
 	CreateRoles bool `yaml:"create_roles"`
+	// Settings sizes the server's memory. Only the keys in
+	// PostgresSettingLimits are accepted, each as a whole number with one of
+	// Postgres's memory units, such as 4GB. They are passed to the server as
+	// -c flags, so changing one restarts the database.
+	Settings map[string]string `yaml:"settings"`
+}
+
+// PostgresSettingLimits lists the server settings an app may set and the
+// smallest and largest value of each, in kB. The lower bounds are Postgres's
+// own; the upper bound keeps a typo such as 8TB from reaching the server.
+var PostgresSettingLimits = map[string][2]int64{
+	"shared_buffers":       {128, 1 << 30},
+	"effective_cache_size": {8, 1 << 30},
+	"work_mem":             {64, 1 << 30},
+	"maintenance_work_mem": {1024, 1 << 30},
+}
+
+var memoryValueRe = regexp.MustCompile(`^([1-9][0-9]{0,9})(kB|MB|GB|TB)$`)
+
+// memoryKB parses a Postgres memory value with an explicit unit.
+func memoryKB(v string) (int64, bool) {
+	m := memoryValueRe.FindStringSubmatch(v)
+	if m == nil {
+		return 0, false
+	}
+	var n int64
+	for _, c := range m[1] {
+		n = n*10 + int64(c-'0')
+	}
+	shift := map[string]uint{"kB": 0, "MB": 10, "GB": 20, "TB": 30}[m[2]]
+	if n > (1<<40)>>shift {
+		return 0, false
+	}
+	return n << shift, true
+}
+
+// ServerSettings returns the settings as key=value pairs in a fixed order,
+// the form they are passed to the server in.
+func (p *Postgres) ServerSettings() []string {
+	keys := make([]string, 0, len(p.Settings))
+	for k := range p.Settings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = k + "=" + p.Settings[k]
+	}
+	return out
 }
 
 // Redis declares a managed Redis instance.
@@ -391,6 +440,34 @@ func (p *Postgres) validate() error {
 	// which is the access the app's role is denied on purpose.
 	if p.CreateRoles && p.Version < 16 {
 		return errors.New("postgres.create_roles needs postgres.version 16 or newer")
+	}
+	return p.validateSettings()
+}
+
+func (p *Postgres) validateSettings() error {
+	for _, k := range p.ServerSettings() {
+		key, value, _ := strings.Cut(k, "=")
+		limits, ok := PostgresSettingLimits[key]
+		if !ok {
+			allowed := make([]string, 0, len(PostgresSettingLimits))
+			for a := range PostgresSettingLimits {
+				allowed = append(allowed, a)
+			}
+			sort.Strings(allowed)
+			return fmt.Errorf("postgres.settings: %q cannot be set; allowed are %s", key, strings.Join(allowed, ", "))
+		}
+		kb, ok := memoryKB(value)
+		if !ok {
+			return fmt.Errorf("postgres.settings.%s %q must be a whole number with a unit of kB, MB, GB or TB", key, value)
+		}
+		if kb < limits[0] || kb > limits[1] {
+			return fmt.Errorf("postgres.settings.%s %q must be between %dkB and %dkB", key, value, limits[0], limits[1])
+		}
+	}
+	shared, sharedSet := memoryKB(p.Settings["shared_buffers"])
+	cache, cacheSet := memoryKB(p.Settings["effective_cache_size"])
+	if sharedSet && cacheSet && cache < shared {
+		return errors.New("postgres.settings.effective_cache_size must be at least shared_buffers, which it includes")
 	}
 	return nil
 }

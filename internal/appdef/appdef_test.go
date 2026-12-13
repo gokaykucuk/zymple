@@ -596,10 +596,20 @@ func FuzzParseCompose(f *testing.F) {
 
 func FuzzParse(f *testing.F) {
 	f.Add([]byte(validApp))
+	f.Add([]byte(strings.Replace(validApp, "pitr_days: 30 }", "pitr_days: 30, settings: { shared_buffers: 4GB, work_mem: 16MB } }", 1)))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		app, err := Parse(data, []byte(validCompose))
 		if err != nil {
 			return
+		}
+		if app.Postgres != nil {
+			// Each setting becomes one -c argument to the server.
+			for _, s := range app.Postgres.ServerSettings() {
+				key, value, _ := strings.Cut(s, "=")
+				if _, ok := PostgresSettingLimits[key]; !ok || !memoryValueRe.MatchString(value) {
+					t.Fatalf("accepted postgres setting %q", s)
+				}
+			}
 		}
 		if !ValidName(app.Name) || len(app.Domains) == 0 || app.Web.Port < 1 || app.Web.Port > 65535 {
 			t.Fatalf("accepted an invalid app: %+v", app)
@@ -684,5 +694,54 @@ func TestPostgresCreateRoles(t *testing.T) {
 	}
 	if _, err := Parse([]byte(base+"postgres: { version: 16, create_roles: true }\n"), []byte(compose)); err != nil {
 		t.Errorf("create_roles refused on Postgres 16: %v", err)
+	}
+}
+
+func TestPostgresSettings(t *testing.T) {
+	compose := "services:\n  web:\n    image: ${IMAGE}\n"
+	base := "name: shop\ndomains: [shop.example.com]\nweb: { service: web, port: 80 }\n"
+	parse := func(settings string) (*App, error) {
+		return Parse([]byte(base+"postgres: { version: 18, settings: "+settings+" }\n"), []byte(compose))
+	}
+	app, err := parse("{ work_mem: 32MB, shared_buffers: 8GB, effective_cache_size: 32GB, maintenance_work_mem: 1GB }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"effective_cache_size=32GB", "maintenance_work_mem=1GB", "shared_buffers=8GB", "work_mem=32MB"}
+	if got := app.Postgres.ServerSettings(); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("settings are not rendered in a fixed order: %v", got)
+	}
+	if app, _ := Parse([]byte(base+"postgres: { version: 18 }\n"), []byte(compose)); len(app.Postgres.ServerSettings()) != 0 {
+		t.Error("an app without settings got some")
+	}
+	for name, settings := range map[string]string{
+		// Anything outside the allowlist could turn off fsync, load a
+		// library or change where the server writes.
+		"unknown key":      "{ fsync: 'off' }",
+		"library":          "{ shared_preload_libraries: x }",
+		"archive":          "{ archive_command: 'true' }",
+		"no unit":          "{ work_mem: 4096 }",
+		"bytes":            "{ work_mem: 4096B }",
+		"lowercase unit":   "{ work_mem: 4mb }",
+		"fraction":         "{ shared_buffers: 1.5GB }",
+		"space":            "{ shared_buffers: '8 GB' }",
+		"negative":         "{ work_mem: -4MB }",
+		"zero":             "{ work_mem: 0MB }",
+		"flag injection":   "{ work_mem: '4MB -c fsync=off' }",
+		"pages":            "{ shared_buffers: 8kB8 }",
+		"below minimum":    "{ maintenance_work_mem: 512kB }",
+		"above maximum":    "{ shared_buffers: 2TB }",
+		"overflow":         "{ shared_buffers: 9999999999TB }",
+		"cache below pool": "{ shared_buffers: 8GB, effective_cache_size: 4GB }",
+		"empty value":      "{ work_mem: '' }",
+	} {
+		if _, err := parse(settings); err == nil {
+			t.Errorf("%s: %s was accepted", name, settings)
+		}
+	}
+	for _, ok := range []string{"{ work_mem: 64kB }", "{ shared_buffers: 1TB }", "{ shared_buffers: 4GB, effective_cache_size: 4GB }"} {
+		if _, err := parse(ok); err != nil {
+			t.Errorf("%s was refused: %v", ok, err)
+		}
 	}
 }
