@@ -90,7 +90,7 @@ func TestADeployNeedsEveryImageOnce(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `image "ocr" has not been deployed`) {
 		t.Fatalf("error = %v", err)
 	}
-	if w.calls("StartWeb") != 0 || w.calls("WriteCompose") != 0 {
+	if w.calls("StartWeb") != 0 || w.calls("WriteRelease") != 0 {
 		t.Errorf("nothing may start without the whole set: %v", w.log)
 	}
 	// Nothing at all to take the app's own image from.

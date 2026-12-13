@@ -296,7 +296,7 @@ func TestUserIsCheckedAndRenderedAsWritten(t *testing.T) {
 		var doc struct {
 			Services map[string]map[string]any `yaml:"services"`
 		}
-		if err := yaml.Unmarshal(out, &doc); err != nil {
+		if err := yaml.Unmarshal(out.Compose, &doc); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := doc.Services["web-r1"]["user"], strings.Trim(user, `"`); got != want {
@@ -356,10 +356,14 @@ func TestRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := "sha256:" + strings.Repeat("c", 64)
-	data, err := app.Render(RenderInput{Release: 7, Digest: digest, Port: 20123,
+	rendered, err := app.Render(RenderInput{Release: 7, Digest: digest, Port: 20123,
 		Env: map[string]string{"DATABASE_URL": "postgres://app:p$ss@postgres/app"}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	data := rendered.Compose
+	if len(rendered.Files) != 0 {
+		t.Errorf("an app without services renders extra files: %v", rendered.Files)
 	}
 	if strings.Contains(string(data), "p$ss") || !strings.Contains(string(data), "p$$ss") {
 		t.Errorf("\"$\" was not escaped for compose:\n%s", data)
@@ -577,7 +581,7 @@ func FuzzParseCompose(f *testing.F) {
 		var doc struct {
 			Services map[string]map[string]any `yaml:"services"`
 		}
-		if err := yaml.Unmarshal(out, &doc); err != nil {
+		if err := yaml.Unmarshal(out.Compose, &doc); err != nil {
 			t.Fatalf("rendered compose is not valid YAML: %v", err)
 		}
 		for name, svc := range doc.Services {

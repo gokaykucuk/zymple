@@ -32,7 +32,7 @@ func TestExtraImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(out)
+	doc := string(out.Compose)
 	for _, name := range []string{"", "ocr", "pdf_tools"} {
 		if strings.Count(doc, "image: zymple/shop@"+digests[name]) != 1 {
 			t.Errorf("image %q is not used by exactly one service:\n%s", name, doc)

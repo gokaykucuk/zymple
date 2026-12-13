@@ -58,11 +58,15 @@ var (
 	// because YAML reads 01000, 0x3E8, 0o17, 0b11, +1 and 1_000 as numbers too.
 	numericIDRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})$`)
 	accountRe   = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	// capabilityRe is a capability as Docker spells it: ALL, or a name such
+	// as NET_RAW with or without the CAP_ prefix.
+	capabilityRe = regexp.MustCompile(`^[A-Z][A-Z_]{1,31}$`)
 )
 
 // allowedServiceKeys is an allow-list. Anything not named here is rejected,
-// which is what keeps privileged mode, host namespaces, devices, capabilities,
-// bind mounts, published ports and builds out of app definitions.
+// which is what keeps privileged mode, host namespaces, devices, added
+// capabilities, bind mounts, published ports and builds out of app
+// definitions.
 var allowedServiceKeys = map[string]bool{
 	"image":             true,
 	"command":           true,
@@ -81,6 +85,8 @@ var allowedServiceKeys = map[string]bool{
 	"cpus":              true,
 	"pids_limit":        true,
 	"volumes":           true,
+	// cap_drop only takes capabilities away; cap_add stays out.
+	"cap_drop": true,
 }
 
 // reservedEnv are variables Zymple injects; apps may not set them.
@@ -228,6 +234,9 @@ func validateService(svc map[string]any, declaredVolumes map[string]bool) error 
 		return err
 	}
 	if err := validateUser(svc["user"]); err != nil {
+		return err
+	}
+	if err := validateCapDrop(svc["cap_drop"]); err != nil {
 		return err
 	}
 	return validateServiceVolumes(svc["volumes"], declaredVolumes)
@@ -388,6 +397,23 @@ func validGroupPart(s string) bool {
 func validID(s string) bool {
 	n, err := strconv.ParseInt(s, 10, 64)
 	return err == nil && n >= 0 && n <= maxID
+}
+
+func validateCapDrop(raw any) error {
+	if raw == nil {
+		return nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return errors.New("cap_drop must be a list")
+	}
+	for _, item := range list {
+		name, ok := item.(string)
+		if !ok || !capabilityRe.MatchString(name) {
+			return fmt.Errorf("cap_drop: %v is not a capability name such as ALL or NET_RAW", item)
+		}
+	}
+	return nil
 }
 
 func validateServiceVolumes(raw any, declared map[string]bool) error {

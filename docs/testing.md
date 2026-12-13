@@ -127,6 +127,14 @@ service names that collide with Zymple's own, YAML anchors and merge keys, `exte
 renders to a file containing only allow-listed keys. New bypass ideas go into
 the corpus first.
 
+A service with its own `env` gets an env file Zymple writes from the app's.
+Fuzzing asserts that every value read from an env file is either written so
+that compose reads it back unchanged, or refused. An app without `services`
+renders byte for byte what it rendered before the option existed (a golden
+file). End to end, an isolated service gets only its listed variable, is
+reached by name from the web and worker containers, cannot resolve Postgres,
+has no route out, and gets its variable again after a rollback.
+
 ### Releases and rollback
 
 - After more deploys than `keep_releases`, exactly that many images remain

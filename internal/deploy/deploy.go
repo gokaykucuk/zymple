@@ -37,8 +37,15 @@ func ValidDigest(s string) bool { return digestRe.MatchString(s) }
 type Runtime interface {
 	ImageExists(ctx context.Context, app, digest string) (bool, error)
 	EnsureNetwork(ctx context.Context, app string) error
+	// EnsureInternalNetwork creates the network, with no route out, that the
+	// app's isolated services join. It is called only for apps that have
+	// isolated services.
+	EnsureInternalNetwork(ctx context.Context, app string) error
 	HasCompose(app string, release int) bool
-	WriteCompose(app string, release int, data []byte) error
+	// ReleaseDir is where a release's compose file and env files are.
+	ReleaseDir(app string, release int) string
+	// WriteRelease writes a release's rendered files, the compose file last.
+	WriteRelease(app string, release int, r *appdef.Rendered) error
 	RemoveCompose(app string, release int) error
 	RunRelease(ctx context.Context, app *appdef.App, release int, out io.Writer) error
 	StartWeb(ctx context.Context, app *appdef.App, release int, out io.Writer) error
@@ -565,19 +572,36 @@ func (e *Engine) ensureImage(ctx context.Context, app, digest string, release in
 	return nil
 }
 
+// prepare renders a release from the app's current definition and env file
+// and writes it. Deploys, rollbacks and redeploys all come through here.
 func (e *Engine) prepare(ctx context.Context, app *appdef.App, number int, digest string, images map[string]string, port int) error {
-	if err := e.Runtime.EnsureNetwork(ctx, app.Name); err != nil {
+	if err := e.ensureNetworks(ctx, app); err != nil {
 		return err
 	}
 	env, err := e.Env(ctx, app)
 	if err != nil {
 		return err
 	}
-	data, err := app.Render(appdef.RenderInput{Release: number, Digest: digest, Images: images, Port: port, Env: env})
+	rendered, err := app.Render(appdef.RenderInput{
+		Release: number, Digest: digest, Images: images, Port: port, Env: env,
+		Dir: e.Runtime.ReleaseDir(app.Name, number),
+	})
 	if err != nil {
 		return err
 	}
-	return e.Runtime.WriteCompose(app.Name, number, data)
+	return e.Runtime.WriteRelease(app.Name, number, rendered)
+}
+
+// ensureNetworks creates the app's networks: the shared one always, the
+// internal one only when a service is isolated on it.
+func (e *Engine) ensureNetworks(ctx context.Context, app *appdef.App) error {
+	if err := e.Runtime.EnsureNetwork(ctx, app.Name); err != nil {
+		return err
+	}
+	if !app.UsesInternalNetwork() {
+		return nil
+	}
+	return e.Runtime.EnsureInternalNetwork(ctx, app.Name)
 }
 
 func (e *Engine) afterSwitch(ctx context.Context, app *appdef.App, st *releases.State, previous, number int, sink Sink) {
@@ -765,7 +789,7 @@ func (e *Engine) Reconcile(ctx context.Context, app *appdef.App) error {
 	if err := e.ensureRelease(ctx, name, cur); err != nil {
 		return err
 	}
-	if err := e.Runtime.EnsureNetwork(ctx, name); err != nil {
+	if err := e.ensureNetworks(ctx, app); err != nil {
 		return err
 	}
 	if !e.Runtime.HasCompose(name, cur.Number) || !currentFound {

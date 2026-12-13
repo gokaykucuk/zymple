@@ -33,7 +33,7 @@ func TestFirstDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "ImageExists Acquire EnsureNetwork Env WriteCompose RunRelease StartWeb Health Switch UpServices Pin Tags"
+	want := "ImageExists Acquire EnsureNetwork Env WriteRelease RunRelease StartWeb Health Switch UpServices Pin Tags"
 	if got := w.order(); got != want {
 		t.Errorf("operation order:\n got %s\nwant %s", got, want)
 	}
@@ -70,7 +70,7 @@ func TestSecondDeployDrainsAndStopsTheOldRelease(t *testing.T) {
 	mustDeploy(t, e, w, digestA)
 	w.resetLog()
 	mustDeploy(t, e, w, digestB)
-	want := "ImageExists Acquire EnsureNetwork Env WriteCompose RunRelease StartWeb Health Switch StopWeb UpServices Pin Tags"
+	want := "ImageExists Acquire EnsureNetwork Env WriteRelease RunRelease StartWeb Health Switch StopWeb UpServices Pin Tags"
 	if got := w.order(); got != want {
 		t.Errorf("operation order:\n got %s\nwant %s", got, want)
 	}
@@ -97,7 +97,7 @@ func TestFailureBeforeTheSwitchLeavesTheOldReleaseServing(t *testing.T) {
 		{"Acquire", false, "start"},
 		{"EnsureNetwork", false, "start"},
 		{"Env", false, "start"},
-		{"WriteCompose", false, "start"},
+		{"WriteRelease", false, "start"},
 		{"RunRelease", false, "release"},
 		{"StartWeb", false, "start"},
 		{"Health", true, "health"},
@@ -533,7 +533,7 @@ func TestReconcile(t *testing.T) {
 		if w.port != 20001 || !w.has("UpServices 1") {
 			t.Errorf("proxy port = %d, log = %v", w.port, w.log)
 		}
-		if w.calls("StartWeb") != 0 || w.calls("WriteCompose") != 0 {
+		if w.calls("StartWeb") != 0 || w.calls("WriteRelease") != 0 {
 			t.Errorf("a healthy current release was restarted: %v", w.log)
 		}
 	})
@@ -614,7 +614,7 @@ func TestReconcile(t *testing.T) {
 		if err := e.Reconcile(ctx, app); err != nil {
 			t.Fatal(err)
 		}
-		if !w.has("WriteCompose 1") || !w.has("StartWeb 1") {
+		if !w.has("WriteRelease 1") || !w.has("StartWeb 1") {
 			t.Errorf("log = %v", w.log)
 		}
 	})
@@ -651,7 +651,7 @@ func TestReconcile(t *testing.T) {
 				t.Errorf("%s: lock not released", op)
 			}
 		}
-		for _, op := range []string{"WriteCompose", "StartWeb"} {
+		for _, op := range []string{"WriteRelease", "StartWeb"} {
 			w := newWorld()
 			e := newEngine(t, w)
 			mustDeploy(t, e, w, digestA)
