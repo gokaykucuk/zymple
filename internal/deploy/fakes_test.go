@@ -334,7 +334,7 @@ func (w *world) RemoveTag(_ context.Context, _ string, tag string) error {
 
 // Proxy, Health and Ports.
 
-func (w *world) Switch(_ context.Context, _ string, _ []string, port int) error {
+func (w *world) Switch(_ context.Context, _ *appdef.App, port int) error {
 	if err := w.op("Switch", port); err != nil {
 		return err
 	}

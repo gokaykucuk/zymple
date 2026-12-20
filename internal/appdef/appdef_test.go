@@ -61,6 +61,24 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
+func withWAF(mode string) string {
+	return strings.Replace(validApp, "web:\n", "web:\n  waf: "+mode+"\n", 1)
+}
+
+func TestWebWAF(t *testing.T) {
+	for _, mode := range []string{"off", "detection-only"} {
+		app, err := Parse([]byte(withWAF(mode)), []byte(validCompose))
+		if err != nil || app.Web.WAF != mode {
+			t.Fatalf("web.waf %q: app=%+v err=%v", mode, app, err)
+		}
+	}
+	for _, mode := range []string{"on", "block", "true", "other.conf", `"detection-only\nrespond 403"`} {
+		if _, err := Parse([]byte(withWAF(mode)), []byte(validCompose)); err == nil || !strings.Contains(err.Error(), "web.waf") {
+			t.Fatalf("web.waf %q: expected invalid mode, got %v", mode, err)
+		}
+	}
+}
+
 func TestParseDefaults(t *testing.T) {
 	app, err := Parse([]byte("name: shop\ndomains: [shop.example.com]\nweb: { service: web, port: 80 }\npostgres: { version: 16 }\n"),
 		[]byte("services:\n  web:\n    image: ${IMAGE}\n"))
@@ -596,6 +614,7 @@ func FuzzParseCompose(f *testing.F) {
 
 func FuzzParse(f *testing.F) {
 	f.Add([]byte(validApp))
+	f.Add([]byte(withWAF("detection-only")))
 	f.Add([]byte(strings.Replace(validApp, "pitr_days: 30 }", "pitr_days: 30, settings: { shared_buffers: 4GB, work_mem: 16MB } }", 1)))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		app, err := Parse(data, []byte(validCompose))
@@ -610,6 +629,9 @@ func FuzzParse(f *testing.F) {
 					t.Fatalf("accepted postgres setting %q", s)
 				}
 			}
+		}
+		if w := app.Web.WAF; w != "" && w != "off" && w != "detection-only" {
+			t.Fatalf("accepted web.waf %q", w)
 		}
 		if !ValidName(app.Name) || len(app.Domains) == 0 || app.Web.Port < 1 || app.Web.Port > 65535 {
 			t.Fatalf("accepted an invalid app: %+v", app)
