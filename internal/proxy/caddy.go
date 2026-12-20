@@ -9,7 +9,7 @@
 // Reloading on every deploy would work most of the time, but a reload makes
 // Caddy replace its listening sockets, and a connection that arrives in that
 // instant can be dropped. Caddy is reloaded only when an app's snippet itself
-// changes: on its first deploy, and when its domains change.
+// changes: on first deploy or a change to the domains or WAF mode.
 package proxy
 
 import (
@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gokaykucuk/zymple/internal/appdef"
 	"github.com/gokaykucuk/zymple/internal/execx"
 	"github.com/gokaykucuk/zymple/internal/releases"
 )
@@ -49,7 +50,8 @@ func (c *Caddy) PortPath(app string) string { return filepath.Join(c.Dir, app+".
 // Snippet renders the site block for an app. Domains are validated hostnames
 // and the app name is validated too, so nothing here can break out of the
 // block.
-func (c *Caddy) Snippet(app string, domains []string) string {
+func (c *Caddy) Snippet(app *appdef.App) string {
+	domains := app.Domains
 	sites := make([]string, len(domains))
 	for i, d := range domains {
 		if c.TLS == TLSOff {
@@ -62,10 +64,13 @@ func (c *Caddy) Snippet(app string, domains []string) string {
 	if c.TLS == TLSInternal {
 		b.WriteString("\ttls internal\n")
 	}
+	if app.Web.WAF == appdef.WAFDetectionOnly {
+		b.WriteString("\timport zymple_waf_detection_only\n")
+	}
 	// {file.*} is evaluated for every request, which is what makes a switch
 	// take effect without a reload. It goes through a variable because Caddy
 	// cannot parse an upstream address that has a file path inside it.
-	fmt.Fprintf(&b, "\tvars zymple_port {file.%s}\n", c.PortPath(app))
+	fmt.Fprintf(&b, "\tvars zymple_port {file.%s}\n", c.PortPath(app.Name))
 	b.WriteString("\treverse_proxy 127.0.0.1:{vars.zymple_port}\n}\n")
 	return b.String()
 }
@@ -105,7 +110,8 @@ func (f file) restore() error {
 // fail halfway. When the snippet has to change, the port file is written
 // first, then the snippet, then Caddy is reloaded; if Caddy rejects the
 // reload both files are put back and Caddy is reloaded again.
-func (c *Caddy) Switch(ctx context.Context, app string, domains []string, port int) error {
+func (c *Caddy) Switch(ctx context.Context, def *appdef.App, port int) error {
+	app := def.Name
 	oldSnippet, err := snapshot(c.snippetPath(app))
 	if err != nil {
 		return err
@@ -118,7 +124,7 @@ func (c *Caddy) Switch(ctx context.Context, app string, domains []string, port i
 	if err := releases.WriteFileAtomic(c.PortPath(app), []byte(strconv.Itoa(port)), 0o644); err != nil {
 		return err
 	}
-	snippet := c.Snippet(app, domains)
+	snippet := c.Snippet(def)
 	if oldSnippet.existed && string(oldSnippet.content) == snippet {
 		return nil
 	}

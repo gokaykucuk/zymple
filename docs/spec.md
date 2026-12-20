@@ -115,6 +115,7 @@ compose: compose.yml          # default
 web:
   service: web
   port: 3000
+  waf: detection-only        # optional, default off
   healthcheck: /healthz       # default /
   health_timeout: 60s         # default
   drain: 30s                  # default
@@ -133,6 +134,15 @@ their connection URL is injected as. The defaults are `DATABASE_URL` and
 `REDIS_URL`. An app that reads its own names sets them here, for example
 `postgres: { version: 17, env: SHOP_DATABASE_URL }`, since the compose file
 cannot rename variables.
+
+### Optional web application firewall
+
+`web.waf: detection-only` puts `import zymple_waf_detection_only` in the
+app's Caddy site for all its domains. The operator supplies that named
+snippet and controls the rules and logging. See [Caddy setup](operations.md#optional-web-application-firewall).
+Omitting the field or setting it to `off` leaves the site unchanged and
+works with standard Caddy. Other modes are rejected. The registry and
+deploy API are separate sites.
 
 ### Extra images
 
@@ -350,9 +360,9 @@ release. The site block reads the port file on every request, so a switch is
 one atomic rename and Caddy is not reloaded.
 
 Caddy is reloaded only when the site block itself changes: on an app's first
-deploy, when its domains change, and when the app is removed. A reload makes
-Caddy replace its listening sockets, and a connection that arrives in that
-instant can be dropped, so domain changes are best made outside peak hours.
+deploy, when its domains or WAF mode change, and when the app is removed.
+A reload replaces Caddy’s listening sockets and can drop a connection
+that arrives at that instant. Make site changes outside peak hours.
 
 ## Releases and rollback
 

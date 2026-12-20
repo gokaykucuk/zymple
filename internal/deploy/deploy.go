@@ -67,7 +67,7 @@ type Runtime interface {
 
 // Proxy switches an app's traffic to a loopback port.
 type Proxy interface {
-	Switch(ctx context.Context, app string, domains []string, port int) error
+	Switch(ctx context.Context, app *appdef.App, port int) error
 }
 
 // Health waits for a web container to answer its health check.
@@ -468,7 +468,7 @@ func (e *Engine) run(ctx context.Context, req request, st *releases.State, sink 
 	}); err != nil {
 		return abort(err)
 	}
-	if err := steps.do("switch", func() error { return e.Proxy.Switch(ctx, app.Name, app.Domains, port) }); err != nil {
+	if err := steps.do("switch", func() error { return e.Proxy.Switch(ctx, app, port) }); err != nil {
 		return abort(err)
 	}
 
@@ -487,7 +487,7 @@ func (e *Engine) run(ctx context.Context, req request, st *releases.State, sink 
 		st.Current = previous
 		err = fmt.Errorf("switch: recording the release failed: %w", err)
 		if old, ok := st.Find(previous); ok {
-			if swErr := e.Proxy.Switch(ctx, app.Name, app.Domains, old.Port); swErr != nil {
+			if swErr := e.Proxy.Switch(ctx, app, old.Port); swErr != nil {
 				err = fmt.Errorf("%w (switching back also failed: %v)", err, swErr)
 			}
 		}
@@ -775,7 +775,7 @@ func (e *Engine) Reconcile(ctx context.Context, app *appdef.App) error {
 	// before that container is removed; everything after this point can be
 	// slow, starting a database included.
 	if ok && ws.running {
-		if err := e.Proxy.Switch(ctx, name, app.Domains, cur.Port); err != nil {
+		if err := e.Proxy.Switch(ctx, app, cur.Port); err != nil {
 			return err
 		}
 	}
@@ -807,7 +807,7 @@ func (e *Engine) Reconcile(ctx context.Context, app *appdef.App) error {
 			return err
 		}
 	}
-	if err := e.Proxy.Switch(ctx, name, app.Domains, cur.Port); err != nil {
+	if err := e.Proxy.Switch(ctx, app, cur.Port); err != nil {
 		return err
 	}
 	// An image declared since the release was made has no digest in it, and

@@ -60,8 +60,12 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// WAFDetectionOnly selects the operator's detection-only Caddy policy.
+const WAFDetectionOnly = "detection-only"
+
 // Web describes the one service that receives HTTP traffic.
 type Web struct {
+	WAF           string   `yaml:"waf"`
 	Service       string   `yaml:"service"`
 	Port          int      `yaml:"port"`
 	Healthcheck   string   `yaml:"healthcheck"`
@@ -473,6 +477,9 @@ func (p *Postgres) validateSettings() error {
 }
 
 func (w *Web) validate() error {
+	if w.WAF != "" && w.WAF != "off" && w.WAF != WAFDetectionOnly {
+		return errors.New("web.waf must be off or detection-only")
+	}
 	if !serviceRe.MatchString(w.Service) {
 		return fmt.Errorf("web.service %q is not a valid service name", w.Service)
 	}

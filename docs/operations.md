@@ -41,6 +41,40 @@ files are in [`deploy/`](../deploy).
 The unit file has not been run on a real host yet; treat its hardening
 options as a starting point.
 
+## Optional web application firewall
+
+For an app that needs detection, install Caddy with the
+[Coraza module](https://github.com/corazawaf/coraza-caddy) and its embedded
+OWASP Core Rule Set. In the host Caddyfile, add `order coraza_waf first` to
+the global options and define this snippet before the import of app sites.
+
+```caddyfile
+(zymple_waf_detection_only) {
+    coraza_waf {
+        load_owasp_crs
+        directives `
+            SecRuleEngine DetectionOnly
+            SecRequestBodyAccess Off
+            SecResponseBodyAccess Off
+            SecAuditEngine Off
+            Include @crs-setup.conf.example
+            Include @owasp_crs/*.conf
+        `
+    }
+}
+```
+
+This checks request headers, paths and query strings without buffering
+uploads or streaming responses. Coraza can log matched values and URLs
+even with audit logging off. Protect or redact the module's logs before
+sending real traffic through it. Zymple trusts the host policy and cannot
+verify its contents.
+
+Validate and activate the host configuration first. Set `waf: detection-only`
+under `web` in the chosen app's `app.yml` and run `zymple reload`. A missing
+snippet or module fails the Caddy reload and Zymple restores the prior
+site and port. Set `waf: off` and reload before removing the host policy.
+
 ## Define an app
 
 Create `/etc/zymple/apps/<app>/` with:
